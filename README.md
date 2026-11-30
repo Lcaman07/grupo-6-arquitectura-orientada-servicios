@@ -106,5 +106,19 @@ Usuario de prueba: `analista` / `Analista2026` (rol ANALISTA DE MERCADO).
 - **MySQL de XAMPP se apaga solo**: otro MySQL ocupa el puerto 3306; detener ese servicio en Services y volver a iniciar XAMPP.
 - **`npm install` falla en `mktd-front` (node-sass)**: no hace falta instalarlo; el front ya viene compilado, se abre con Live Server desde `index.html`.
 Probado en Windows con Node.js v26.13.1 y XAMPP 3.3.0.
-## BancaPay Bus (Grupo 6 - SOA)
-Validacion de tuber�a VETRO, CDM, CBR, DLQ, trazabilidad W3C y patron Strangler Fig.
+
+## Integración y Validación de BancaPay Bus — Grupo 6 (SOA)
+
+Implementación sobre **Java 21, Spring Boot 3.2.5 y Apache Camel 4.5.0** con patrones de integración empresarial (EIP), trazabilidad W3C, Arquitectura Hexagonal y *Strangler Fig*.
+
+### Escenarios probados
+| Escenario | Entrada / Tipo | HTTP | Resultado |
+| :--- | :--- | :---: | :--- |
+| Caso 1 — Estándar | `500 PEN` (`LOCAL`) | `200` | `STANDARD` y `LEGACY-ONPREM-CORE` (`PROCESSED_ONPREM`). |
+| Caso 2 — Monto alto | `4,000 USD` (`LOCAL`) | `200` | `15,000 PEN` (`>= 10,000`) con `riskLevel: HIGH`. |
+| Caso 3 — Error DLQ | `-50 PEN` (inválido) | `422` | `ROUTED_TO_DLQ` y registro en `/api/v1/bus/dlq`. |
+| Caso 4 — Strangler Fig | `800 PEN` (`INTERBANCARIO`) | `200` | Redirección a `CLOUD-IPAAS-SERVICEBUS` (`PROCESSED_CLOUD`). |
+
+### Endpoints y evidencias
+- `POST /api/v1/payments`, `GET /api/v1/bus/metrics`, `GET /api/v1/bus/dlq`, `GET /api/v1/audit/logs`.
+- Evidencias en `logs/audit-log.jsonl` y en el informe `.docx` del repositorio.
