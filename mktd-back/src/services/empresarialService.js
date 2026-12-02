@@ -6,7 +6,8 @@
  *   Proceso : validar -> caché MySQL vigente? -> invocar SUNAT (adaptador SOAP/XML) -> transformar -> guardar
  *   Salida  : JSON con estado, condición y actividad económica (RUC) o concentración de empresas por sector (zona)
  */
-const sunatAdapter = require('../integracion/sunatSoapAdapter');
+//-- Puerto hexagonal: el adaptador real (SUNAT legado SOAP o SUNAT Cloud REST) lo elige el Strangler Fig
+const sunatAdapter = require('../integracion/empresarialPort');
 const { ErrorIntegracion } = require('../integracion/invocador');
 const empresarialRepository = require('../repositories/empresarialRepository');
 const referenciaService = require('./referenciaService');
@@ -69,7 +70,7 @@ async function consultarRuc(numero, { forzar = false } = {}) {
   try {
     const resp = await sunatAdapter.consultarRuc(r);
     const fila = await empresarialRepository.guardarContribuyente(filaContribuyente(resp.datos, new Date()));
-    return { origen: 'SUNAT', datos: await contribuyenteDto(fila), intentos: resp.intentos };
+    return { origen: 'SUNAT', datos: await contribuyenteDto(fila), intentos: resp.intentos, backend: resp.backend, reglaStrangler: resp.reglaStrangler };
   } catch (e) {
     if (e instanceof ErrorIntegracion && cache && !e.noEncontrado) {
       return { origen: 'CACHE_VENCIDA', datos: await contribuyenteDto(cache), intentos: e.intentos, aviso: `SUNAT no respondió (${e.message}); se usa el dato guardado` };
@@ -106,9 +107,10 @@ async function resumenDto(resumen, muestraFilas) {
 }
 
 /** Concentración y rubro de las empresas de una zona */
-async function consultarZona(ubigeo, { forzar = false } = {}) {
+async function consultarZona(ubigeo, { forzar = false, tamMuestra: tam = null } = {}) {
   const zona = await referenciaService.resolverUbigeo(ubigeo);
-  const tamMuestra = Math.max(0, Math.min(50, parametros.entero('MUESTRA_EMPRESAS')));
+  //-- tamMuestra: el canal ALTO_VOLUMEN del Content-Based Router pide una muestra más pequeña
+  const tamMuestra = Math.max(0, Math.min(50, tam !== null ? tam : parametros.entero('MUESTRA_EMPRESAS')));
   const cache = await empresarialRepository.resumenPorUbigeo(zona.ubigeo);
   if (vigente(cache) && !forzar) {
     const muestra = await empresarialRepository.contribuyentesDeZona(zona.ubigeo, tamMuestra);
@@ -135,7 +137,7 @@ async function consultarZona(ubigeo, { forzar = false } = {}) {
       }
     }
     const guardado = await empresarialRepository.resumenPorUbigeo(zona.ubigeo);
-    return { origen: 'SUNAT', datos: await resumenDto(guardado, muestra), intentos: resp.intentos };
+    return { origen: 'SUNAT', datos: await resumenDto(guardado, muestra), intentos: resp.intentos, backend: resp.backend, reglaStrangler: resp.reglaStrangler };
   } catch (e) {
     if (e instanceof ErrorIntegracion && cache && !e.noEncontrado) {
       const muestra = await empresarialRepository.contribuyentesDeZona(zona.ubigeo, tamMuestra);
@@ -154,7 +156,7 @@ async function ruc_(numero, forzar) {
   await validarForzar(forzar);
   const inicio = Date.now();
   const r = await consultarRuc(numero, { forzar });
-  return exito({ origen: r.origen, aviso: r.aviso || null, intentos: r.intentos, tiempoMs: Date.now() - inicio, contribuyente: r.datos });
+  return exito({ origen: r.origen, backend: r.backend || null, reglaStrangler: r.reglaStrangler || null, aviso: r.aviso || null, intentos: r.intentos, tiempoMs: Date.now() - inicio, contribuyente: r.datos });
 }
 
 /** GET /api/v1/empresarial/zona/:ubigeo */
@@ -162,7 +164,22 @@ async function zona_(ubigeo, forzar) {
   await validarForzar(forzar);
   const inicio = Date.now();
   const r = await consultarZona(ubigeo, { forzar });
-  return exito({ origen: r.origen, aviso: r.aviso || null, intentos: r.intentos, tiempoMs: Date.now() - inicio, empresarial: r.datos });
+  return exito({ origen: r.origen, backend: r.backend || null, reglaStrangler: r.reglaStrangler || null, aviso: r.aviso || null, intentos: r.intentos, tiempoMs: Date.now() - inicio, empresarial: r.datos });
 }
 
-module.exports = { consultarRuc, consultarZona, ruc: ruc_, zona: zona_ };
+const TIPOS_RUC = { 10: 'Persona natural', 15: 'Persona natural (no domiciliado)', 16: 'Sucesión indivisa', 17: 'Persona natural (otros)', 20: 'Persona jurídica' };
+
+/** GET /api/v1/empresarial/ruc/validar/:ruc — valida el RUC sin consultar a la SUNAT (dígito verificador módulo 11) */
+function validarRuc(numero) {
+  const r = String(numero || '').trim();
+  const motivo = ruc.motivoInvalido(r);
+  return exito({
+    ruc: r,
+    valido: !motivo,
+    motivo: motivo || null,
+    tipo: !motivo ? TIPOS_RUC[r.slice(0, 2)] || null : null,
+    digitoVerificadorEsperado: /^\d{10}/.test(r) ? ruc.digitoVerificador(r.slice(0, 10)) : null,
+  });
+}
+
+module.exports = { consultarRuc, consultarZona, ruc: ruc_, zona: zona_, validarRuc };

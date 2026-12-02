@@ -7,8 +7,8 @@
  * Se cambia desde Integración SOA > Bitácora (permiso INTEGRACION_SIMULAR). Vive en memoria: al reiniciar vuelve a NORMAL.
  */
 const MODOS = ['NORMAL', 'LENTO', 'INTERMITENTE', 'CAIDO'];
-const estado = { INEI: 'NORMAL', SUNAT: 'NORMAL' };
-const contador = { INEI: 0, SUNAT: 0 };
+const estado = { INEI: 'NORMAL', SUNAT: 'NORMAL', SUNAT_CLOUD: 'NORMAL' };
+const contador = { INEI: 0, SUNAT: 0, SUNAT_CLOUD: 0 };
 
 const obtener = () => ({ ...estado });
 

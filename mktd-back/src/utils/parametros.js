@@ -22,6 +22,8 @@ const DEFECTO = {
   FOTO_USUARIO_PX: '256',
   FOTO_USUARIO_MAX_KB: '150',
   LOGIN_IMAGEN_PX: '1920',
+  MUESTRA_ALTO_VOLUMEN: '5',
+  STRANGLER_OPERACIONES_NUBE: 'getDatosPrincipales',
 };
 
 let cache = {};

@@ -5,8 +5,10 @@
 #  2) docker compose up -d --build
 #  3) http://localhost:8081/marketdata-api/actuator/health   ->  {"status":"UP"}
 #
-#  Front opcional (nginx con la carpeta ../gwu-front):
-#     docker compose --profile front up -d      ->  http://localhost:8080/gwu-front/
+#  Front opcional (nginx con la carpeta ../mktd-front):
+#     docker compose --profile front up -d      ->  http://localhost:8080/mktd-front/
+#
+#  Para el VPS usa ../despliegue/docker-compose.yml (front + back + MySQL detrás de un solo nginx).
 #
 #  La base se crea sola la PRIMERA vez con db/docker/01_marketdata_db.sql
 #  y el usuario del back con db/docker/02_usuario.sh.
@@ -81,7 +83,7 @@ services:
     profiles: ["front"]
     restart: unless-stopped
     volumes:
-      - ${FRONT_DIR:-../gwu-front}:/usr/share/nginx/html/gwu-front:ro
+      - ${FRONT_DIR:-../mktd-front}:/usr/share/nginx/html/mktd-front:ro
     ports:
       - "${FRONT_PUERTO:-8080}:80"
     depends_on:

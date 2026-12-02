@@ -61,15 +61,16 @@ var fnBitacora = function () {
         var selector = puedeSimular ? "<div class='mt-2'><label class='md-ayuda mb-1' for='modo" + s.servicio + "'>Simular (pruebas de falla)</label><select class='form-control form-control-sm cbo-modo' id='modo" + s.servicio + "' data-servicio='" + s.servicio + "'>" +
           r.modos.map(function (m) { return "<option value='" + m + "'" + (m == modo ? " selected" : "") + " title='" + esc(DESCRIPCION_MODO[m]) + "'>" + m + " · " + esc(DESCRIPCION_MODO[m]) + "</option>"; }).join("") + "</select></div>"
           : (modo ? "<div class='md-ayuda mt-2'>Modo simulado: <b>" + modo + "</b></div>" : "");
-        return "<div class='col-md-4 mb-3'><div class='card mb-0 h-100'><div class='card-body'>" +
-          "<div class='md-servicio-cab'><b>" + (s.servicio == "INEI" ? "<i class='fas fa-users mr-1'></i> INEI" : "<i class='fas fa-building mr-1'></i> SUNAT") + "</b><span class='md-chip'>" + s.protocolo + (s.protocolo == "SOAP" ? " / XML" : " / JSON") + "</span></div>" +
+        var titulo = s.servicio == "INEI" ? "<i class='fas fa-users mr-1'></i> INEI" : s.servicio == "SUNAT_CLOUD" ? "<i class='fas fa-cloud mr-1'></i> SUNAT Cloud" : "<i class='fas fa-building mr-1'></i> SUNAT";
+        return "<div class='col-md-6 col-xl-3 mb-3'><div class='card mb-0 h-100'><div class='card-body'>" +
+          "<div class='md-servicio-cab'><b>" + titulo + "</b><span class='md-chip'>" + s.protocolo + (s.protocolo == "SOAP" ? " / XML" : " / JSON") + "</span></div>" +
           "<div>" + (s.disponible ? "<span class='badge badge-success'><i class='fas fa-check mr-1'></i>Disponible</span>" : "<span class='badge badge-danger'><i class='fas fa-times mr-1'></i>Sin respuesta</span>") +
           " <span class='md-chip ml-1'>" + fnMD.ms(s.tiempoMs) + "</span></div>" +
           "<div class='md-ayuda mt-2 text-break'>" + esc(s.url) + (s.protocolo == "SOAP" ? " · <a href='" + esc(s.url) + "?wsdl' target='_blank' rel='noopener'>WSDL</a>" : "") + "</div>" +
           selector + "</div></div></div>";
       }).join("");
       var c = r.configuracion;
-      html += "<div class='col-md-4 mb-3'><div class='card mb-0 h-100'><div class='card-body'>" +
+      html += "<div class='col-md-6 col-xl-3 mb-3'><div class='card mb-0 h-100'><div class='card-body'>" +
         "<div class='md-servicio-cab'><b><i class='fas fa-sliders-h mr-1'></i> Mediación (adaptadores)</b></div>" +
         "<table class='table table-sm md-tabla-dl mb-2'><tbody>" +
         "<tr><td>Intentos por llamada</td><td>" + c.reintentosMax + "</td></tr>" +

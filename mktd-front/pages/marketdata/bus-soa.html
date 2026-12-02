@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  <title>MarketData | Bus SOA</title>
+  <link rel="icon" href="../../dist/img/marketdata-logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../../plugins/fontawesome-free/css/all.min.css">
+  <link rel="stylesheet" href="../../dist/css/adminlte.min.css">
+  <link rel="stylesheet" href="../../plugins/datatables-bs4/css/dataTables.bootstrap4.min.css">
+  <link rel="stylesheet" href="../../plugins/datatables-responsive/css/responsive.bootstrap4.min.css">
+  <link rel="stylesheet" href="../../plugins/sweetalert2-theme-bootstrap-4/bootstrap-4.min.css">
+  <link href="https://fonts.googleapis.com/css?family=Source+Sans+Pro:300,400,400i,700" rel="stylesheet">
+  <link rel="stylesheet" href="../../dist/css/gwu-theme.css?v=20261010" id="gwu-theme">
+  <script src="../../dist/js/pages/seguridad/aside.js?v=20261010" defer></script>
+  <style>
+    #preloader { position: fixed; top: 0; left: 0; background-color: #161d29; width: 100%; height: 100%; opacity: 0.5; z-index: 999999; }
+    .md-kpi { border: 1px solid var(--gwu-borde); border-radius: 8px; padding: 14px 16px; height: 100%; }
+    .md-kpi-etq { color: var(--gwu-texto-suave); font-size: .82rem; text-transform: uppercase; letter-spacing: .04em; }
+    .md-kpi-val { font-size: 2.1rem; font-weight: 700; color: #fff; line-height: 1.1; font-variant-numeric: tabular-nums; }
+    .md-kpi-val small { font-size: .95rem; color: var(--gwu-texto-tenue); font-weight: 400; }
+    .md-kpi-pie { color: var(--gwu-texto-tenue); font-size: .8rem; margin-top: 4px; }
+    .md-kpi i.md-kpi-ico { float: right; font-size: 1.4rem; opacity: .5; }
+    .md-json { font-family: SFMono-Regular, Consolas, monospace; font-size: .82rem; min-height: 150px; }
+    .md-vetro { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+    .md-vetro span { flex: 1 1 0; min-width: 70px; text-align: center; border: 1px solid var(--gwu-borde-fuerte); border-radius: 6px; padding: 4px 2px; font-size: .78rem; color: var(--gwu-texto-suave); }
+    .md-vetro span b { display: block; font-size: 1.05rem; color: #fff; }
+    .md-vetro span.ok { border-color: #199e70; }
+    .md-vetro span.mal { border-color: #e66767; }
+    .md-graf { position: relative; height: 170px; }
+    .md-trace { font-family: SFMono-Regular, Consolas, monospace; font-size: .78rem; }
+  </style>
+</head>
+<body class="hold-transition sidebar-mini">
+  <div id="preloader" class="preloader" style="display: none;"></div>
+  <div class="wrapper">
+    <div id="navBar"></div>
+    <aside-component></aside-component>
+
+    <div class="content-wrapper">
+      <div class="content-header">
+        <div class="container-fluid">
+          <div class="row mb-2">
+            <div class="col-sm-7"><h1 class="m-0">Bus SOA</h1></div>
+            <div class="col-sm-5">
+              <ol class="breadcrumb float-sm-right">
+                <li class="breadcrumb-item"><a href="../seguridad/principal.html">Inicio</a></li>
+                <li class="breadcrumb-item">Integración SOA</li><li class="breadcrumb-item active">Bus SOA</li>
+              </ol>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="content">
+        <div class="container-fluid">
+
+          <!-- KPIs -->
+          <div class="card card-primary card-outline">
+            <div class="card-header">
+              <h3 class="card-title"><i class="fas fa-tachometer-alt mr-1"></i> Indicadores del bus <span class="md-ayuda ml-2" id="lblDesde"></span></h3>
+              <div class="card-tools">
+                <div class="custom-control custom-switch d-inline-block mr-2"><input type="checkbox" class="custom-control-input" id="chkAuto" checked><label class="custom-control-label md-ayuda" for="chkAuto">Actualizar cada 10 s</label></div>
+                <button type="button" class="btn btn-tool" id="btnActualizar" title="Actualizar"><i class="fas fa-sync-alt"></i></button>
+                <button type="button" class="btn btn-default btn-sm d-none" id="btnReiniciar"><i class="fas fa-undo mr-1"></i> Reiniciar KPIs</button>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="row">
+                <div class="col-sm-6 col-xl-3 mb-3"><div class="md-kpi"><i class="fas fa-sign-in-alt md-kpi-ico"></i><div class="md-kpi-etq">Mensajes que entran</div><div class="md-kpi-val" id="kpiIn">-</div><div class="md-kpi-pie">incomingMessages · <span id="kpiProc">0</span> en proceso</div></div></div>
+                <div class="col-sm-6 col-xl-3 mb-3"><div class="md-kpi"><i class="fas fa-sign-out-alt md-kpi-ico"></i><div class="md-kpi-etq">Mensajes que salen</div><div class="md-kpi-val" id="kpiOut">-</div><div class="md-kpi-pie">outgoingMessages · éxito <span id="kpiTasa">-</span></div></div></div>
+                <div class="col-sm-6 col-xl-3 mb-3"><div class="md-kpi"><i class="fas fa-inbox md-kpi-ico"></i><div class="md-kpi-etq">Dead Letter Queue</div><div class="md-kpi-val" id="kpiDlq">-</div><div class="md-kpi-pie">deadletteredMessages · <span id="kpiPend">0</span> pendientes en MySQL</div></div></div>
+                <div class="col-sm-6 col-xl-3 mb-3"><div class="md-kpi"><i class="fas fa-stopwatch md-kpi-ico"></i><div class="md-kpi-etq">Latencia promedio</div><div class="md-kpi-val" id="kpiLat">-</div><div class="md-kpi-pie">máxima <span id="kpiLatMax">-</span></div></div></div>
+              </div>
+              <div class="row">
+                <div class="col-md-4 mb-2"><div class="md-ayuda mb-1">Mensajes por canal (Content-Based Router)</div><div class="md-graf"><canvas id="grafCanal"></canvas></div></div>
+                <div class="col-md-4 mb-2"><div class="md-ayuda mb-1">Llamadas por backend SUNAT (Strangler Fig)</div><div class="md-graf"><canvas id="grafBackend"></canvas></div></div>
+                <div class="col-md-4 mb-2"><div class="md-ayuda mb-1">Mensajes por operación de entrada</div><div class="md-graf"><canvas id="grafOperacion"></canvas></div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="row">
+            <!-- Mensaje de prueba -->
+            <div class="col-lg-7">
+              <div class="card card-primary card-outline">
+                <div class="card-header"><h3 class="card-title"><i class="fas fa-paper-plane mr-1"></i> Enviar un mensaje al bus (VETRO)</h3></div>
+                <div class="card-body">
+                  <div class="form-row">
+                    <div class="form-group col-md-6">
+                      <label for="cboFormato">Formato del mensaje</label>
+                      <select class="form-control" id="cboFormato">
+                        <option value="CANONICO">Canónico (dashboard)</option>
+                        <option value="LEGADO_CODIGOS">Legado por códigos (15-01-22)</option>
+                        <option value="LEGADO_NOMBRES">Legado por nombres</option>
+                        <option value="INVALIDO">Inválido (prueba de DLQ)</option>
+                      </select>
+                    </div>
+                    <div class="form-group col-md-6">
+                      <label for="cboCanal">Cabecera X-Channel</label>
+                      <select class="form-control" id="cboCanal">
+                        <option value="">(sin cabecera: decide el parámetro)</option>
+                        <option value="cloud">cloud · forzar SUNAT Cloud</option>
+                        <option value="legacy">legacy · forzar SUNAT legado</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="form-group">
+                    <label for="txtMensaje">Cuerpo (JSON)</label>
+                    <textarea class="form-control md-json" id="txtMensaje" rows="6" spellcheck="false"></textarea>
+                  </div>
+                  <button type="button" class="btn btn-default" id="btnValidar"><i class="fas fa-check-double mr-1"></i> Solo validar</button>
+                  <button type="button" class="btn btn-primary" id="btnEnviar"><i class="fas fa-paper-plane mr-1"></i> Enviar al bus</button>
+                  <div id="cajaResultado" class="mt-3"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Strangler -->
+            <div class="col-lg-5">
+              <div class="card card-info card-outline">
+                <div class="card-header"><h3 class="card-title"><i class="fas fa-random mr-1"></i> Migración de la SUNAT a la nube (Strangler Fig)</h3></div>
+                <div class="card-body">
+                  <p class="md-ayuda mb-2">Marca las operaciones que ya atiende <b>SUNAT Cloud (REST/JSON)</b>. Las demás siguen en el <b>legado SOAP/XML</b>. La cabecera <code>X-Channel</code> manda sobre esta regla.</p>
+                  <div id="cajaStrangler"></div>
+                  <button type="button" class="btn btn-info btn-sm mt-2 d-none" id="btnStrangler"><i class="fas fa-save mr-1"></i> Guardar regla</button>
+                  <hr>
+                  <div class="md-servicio-cab"><b><i class="fas fa-heartbeat mr-1"></i> Salud del bus</b><span id="lblSalud"></span></div>
+                  <table class="table table-sm md-tabla-dl mb-0"><tbody id="tablaSalud"></tbody></table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- DLQ -->
+          <div class="card card-primary card-outline">
+            <div class="card-header"><h3 class="card-title"><i class="fas fa-inbox mr-1"></i> Dead Letter Queue</h3></div>
+            <div class="card-body">
+              <div class="form-row">
+                <div class="form-group col-md-3">
+                  <label for="cboEstadoDlq">Estado</label>
+                  <select class="form-control" id="cboEstadoDlq"><option value="">Todos</option><option value="PENDIENTE" selected>Pendientes</option><option value="REPROCESADO">Reprocesados</option><option value="DESCARTADO">Descartados</option></select>
+                </div>
+                <div class="form-group col-md-3">
+                  <label for="cboMotivoDlq">Motivo</label>
+                  <select class="form-control" id="cboMotivoDlq"><option value="">Todos</option><option value="VALIDACION">Validación</option><option value="FALLA_FUENTE">Falla de fuente</option><option value="ERROR">Error</option></select>
+                </div>
+                <div class="form-group col-md-2 d-flex align-items-end">
+                  <button type="button" class="btn btn-primary btn-block" id="btnBuscarDlq"><i class="fas fa-search mr-1"></i> Buscar</button>
+                </div>
+              </div>
+              <table id="tablaDlq" class="table table-sm table-striped mb-0" style="width: 100%;">
+                <thead><tr><th>N°</th><th>Fecha</th><th>Operación</th><th>Motivo</th><th>Error</th><th class="text-center">Intentos</th><th class="text-center">Estado</th><th>Trace</th><th class="text-center">Acciones</th></tr></thead>
+              </table>
+            </div>
+          </div>
+
+          <!-- Trazabilidad -->
+          <div class="card card-primary card-outline">
+            <div class="card-header"><h3 class="card-title"><i class="fas fa-project-diagram mr-1"></i> Trazabilidad de un mensaje (W3C traceparent)</h3></div>
+            <div class="card-body">
+              <div class="form-row">
+                <div class="form-group col-md-8">
+                  <label for="txtTrace">Trace ID (32 caracteres hexadecimales; se devuelve en la cabecera <code>X-Trace-Id</code>)</label>
+                  <input type="text" class="form-control md-trace" id="txtTrace" maxlength="55" placeholder="4bf92f3577b34da6a3ce929d0e0e4736">
+                </div>
+                <div class="form-group col-md-2 d-flex align-items-end">
+                  <button type="button" class="btn btn-primary btn-block" id="btnTrace"><i class="fas fa-search mr-1"></i> Rastrear</button>
+                </div>
+              </div>
+              <div id="cajaTraza"><div class="md-vacio"><i class="fas fa-route"></i>Envía un mensaje o elige uno de la DLQ para ver su recorrido por el bus, las llamadas a INEI / SUNAT y el análisis que generó.</div></div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+
+    <div id="footerBar"></div>
+  </div>
+
+  <script src="../../plugins/jquery/jquery.min.js"></script>
+  <script src="../../plugins/bootstrap/js/bootstrap.bundle.min.js"></script>
+  <script src="../../plugins/datatables/jquery.dataTables.min.js"></script>
+  <script src="../../plugins/datatables-bs4/js/dataTables.bootstrap4.min.js"></script>
+  <script src="../../plugins/datatables-responsive/js/dataTables.responsive.min.js"></script>
+  <script src="../../plugins/datatables-responsive/js/responsive.bootstrap4.min.js"></script>
+  <script src="../../plugins/chart.js/Chart.min.js"></script>
+  <script src="../../dist/js/adminlte.min.js"></script>
+  <script src="../../plugins/sweetalert2/sweetalert2.min.js"></script>
+  <script src="../../dist/js/pages/common/common.js?v=20261010"></script>
+  <script src="../../dist/js/pages/marketdata/comun-md.js?v=20261010"></script>
+  <script src="../../dist/js/pages/marketdata/bus-soa.js?v=20261129"></script>
+</body>
+</html>

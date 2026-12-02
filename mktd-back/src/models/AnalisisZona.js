@@ -32,6 +32,8 @@ module.exports = (sequelize) =>
       tiempoEmpresarialMs: { type: DataTypes.INTEGER, field: 'tiempo_empresarial_ms' },
       tiempoTotalMs: { type: DataTypes.INTEGER, field: 'tiempo_total_ms' },
       observacion: { type: DataTypes.STRING(500) },
+      traceId: { type: DataTypes.STRING(32), field: 'trace_id' }, //-- W3C traceparent de la petición
+      canal: { type: DataTypes.STRING(20) }, //-- canal del Content-Based Router (ESTANDAR | ALTO_VOLUMEN)
       ...camposAuditoria(),
     },
     { tableName: 'analisis_zona' }

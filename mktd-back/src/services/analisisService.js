@@ -47,6 +47,8 @@ async function filaDto(a) {
     tiempoEmpresarialMs: a.tiempoEmpresarialMs,
     tiempoTotalMs: a.tiempoTotalMs,
     observacion: a.observacion,
+    canal: a.canal || null,
+    traceId: a.traceId || null,
     sectores: a.sectores
       ? a.sectores
         .map((s) => ({
@@ -153,4 +155,79 @@ async function dashboard() {
   });
 }
 
-module.exports = { listar, mostrar, comparar, dashboard };
+/**
+ * GET /api/v1/analisis/ranking?nivel=&seccionInteres=&limite=
+ * Mejores zonas según su último análisis COMPLETO (una fila por zona y rubro)
+ */
+async function ranking(q) {
+  const limite = Math.max(1, Math.min(50, Number(q.limite) || 10));
+  const seccion = texto(q.seccionInteres) ? String(q.seccionInteres).trim().toUpperCase() : null;
+  const lista = await analisisRepository.listar({ nivel: texto(q.nivel), estado: 'COMPLETO' });
+  const vistos = new Set();
+  const unicos = lista.filter((a) => {
+    if (seccion && a.seccionInteres !== seccion) return false;
+    const clave = `${a.ubigeo}|${a.seccionInteres || ''}`;
+    if (vistos.has(clave)) return false;
+    vistos.add(clave);
+    return a.indiceAtractivo !== null;
+  });
+  unicos.sort((x, y) => Number(y.indiceAtractivo) - Number(x.indiceAtractivo));
+  const filas = await Promise.all(unicos.slice(0, limite).map(filaDto));
+  return exito({ listados: filas.map((f, i) => {
+    const { codigoRespuesta, mensajeRespuesta, objErrorResource, ...resto } = f; //-- la fila usa itemBase: aquí no hacen falta
+    return { puesto: i + 1, ...resto };
+  }) });
+}
+
+const csv = (v) => {
+  if (v === null || v === undefined) return '';
+  const t = String(v);
+  return /[",;\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+};
+
+/** GET /api/v1/analisis/exportar?(mismos filtros del historial) — CSV para Excel (separador ;) */
+async function exportar(q) {
+  const lista = await analisisRepository.listar({
+    texto: texto(q.texto), nivel: texto(q.nivel), estado: texto(q.estado), nivelAtractivo: texto(q.nivelAtractivo),
+    desde: fecha(q.desde), hasta: fecha(q.hasta),
+  });
+  const columnas = [
+    ['idAnalisisZona', 'N°'], ['fecha', 'Fecha'], ['ubigeo', 'UBIGEO'], ['nivel', 'Nivel'], ['nombreZona', 'Zona'], ['seccionInteres', 'Rubro'],
+    ['poblacionTotal', 'Población'], ['densidadHabKm2', 'Hab/km2'], ['tasaPobreza', 'Pobreza %'], ['empresasActivas', 'Empresas activas'],
+    ['empresasPorMil', 'Empresas por mil hab.'], ['indiceDemanda', 'Índice demanda'], ['indiceCompetencia', 'Índice competencia'],
+    ['indicePoderAdquisitivo', 'Índice poder adq.'], ['indiceAtractivo', 'Índice atractivo'], ['nivelAtractivo', 'Nivel'], ['estado', 'Estado'],
+    ['origenTerritorial', 'Origen INEI'], ['origenEmpresarial', 'Origen SUNAT'], ['tiempoTotalMs', 'Tiempo (ms)'], ['usuario', 'Usuario'],
+  ];
+  const filas = await Promise.all(lista.map(filaDto));
+  const lineas = [columnas.map((c) => c[1]).join(';')];
+  filas.forEach((f) => lineas.push(columnas.map(([k]) => csv(k === 'fecha' && f.fecha ? new Date(f.fecha).toISOString().replace('T', ' ').slice(0, 19) : f[k])).join(';')));
+  return { nombre: `analisis_zona_${new Date().toISOString().slice(0, 10)}.csv`, contenido: `\uFEFF${lineas.join('\r\n')}\r\n`, filas: filas.length };
+}
+
+/**
+ * POST /api/v1/analisis/lote { ubigeos: [..2 a 5..], seccionInteres?, forzar? }
+ * Orquesta varias zonas en paralelo (scatter-gather) y devuelve la más atractiva
+ */
+async function lote(request) {
+  const orquestadorService = require('./orquestadorService');
+  const ubigeos = Array.isArray(request.ubigeos) ? [...new Set(request.ubigeos.map((u) => String(u).trim()).filter(Boolean))] : [];
+  if (ubigeos.length < 2 || ubigeos.length > 5) throw new MktdTXException('Envíe de 2 a 5 UBIGEO en "ubigeos"');
+  const inicio = Date.now();
+  const resultados = await Promise.all(ubigeos.map(async (u) => {
+    try {
+      const r = await orquestadorService.analizarZona({ ubigeo: u, seccionInteres: request.seccionInteres, forzar: request.forzar === true });
+      const a = r.analisis;
+      return { ubigeo: u, ok: true, idAnalisisZona: a.idAnalisisZona, nombreZona: a.zona.nombreZona, estado: a.estado, canal: a.canal, indiceAtractivo: a.indicadores.indiceAtractivo, nivelAtractivo: a.indicadores.nivelAtractivo, tiempoTotalMs: a.tiempoTotalMs };
+    } catch (e) {
+      return { ubigeo: u, ok: false, error: e.msjError || e.message };
+    }
+  }));
+  const completos = resultados.filter((r) => r.ok && r.indiceAtractivo !== null).sort((x, y) => y.indiceAtractivo - x.indiceAtractivo);
+  return exito({
+    tiempoTotalMs: Date.now() - inicio,
+    listados: resultados,
+    recomendado: completos.length ? completos[0] : null,
+  });
+}
+
+module.exports = { listar, mostrar, comparar, dashboard, ranking, exportar, lote };

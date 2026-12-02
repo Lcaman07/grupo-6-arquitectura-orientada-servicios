@@ -7,11 +7,14 @@
  *     solo ante errores TRANSITORIOS: sin conexión, timeout, HTTP 408/429/5xx
  *     (un 4xx o un SOAP Fault "Client" no se reintenta: repetirlo daría lo mismo)
  *   - registra cada invocación en log_integracion (bitácora para las pruebas del Cap. 2.5.4)
+ *   - propaga la traza W3C: envía la cabecera traceparent (span hijo) y guarda el traceId en la bitácora
  * Las consultas son de LECTURA: repetirlas no genera ninguna operación de negocio (idempotentes).
  */
 const parametros = require('../utils/parametros');
 const { getLogger } = require('../utils/logger');
 const logRepository = require('../repositories/logIntegracionRepository');
+const contexto = require('../utils/contexto');
+const traceContext = require('../bus/traceContext');
 
 const LOGGER = getLogger('integracion');
 
@@ -52,6 +55,14 @@ async function invocar(op) {
   const esperaBase = Math.max(0, parametros.entero('REINTENTO_ESPERA_MS'));
   const timeout = Math.max(500, parametros.entero('TIMEOUT_EXTERNO_MS'));
   const evaluar = op.evaluar || ((status) => ({ ok: status >= 200 && status < 300, transitorio: httpTransitorio(status) }));
+
+  //-- W3C Trace Context: mismo traceId de la petición, span nuevo para esta llamada saliente
+  const traza = contexto.trazaActual();
+  const span = traza ? traceContext.hijo(traza) : null;
+  if (span) {
+    op.traceId = span.traceId;
+    op.peticion = { ...op.peticion, headers: { ...(op.peticion.headers || {}), traceparent: span.traceparent } };
+  }
 
   const inicio = Date.now();
   let intento = 0;
@@ -109,6 +120,7 @@ function registrar(op, r) {
       exito: r.exito,
       tiempoMs: r.tiempoMs,
       mensaje: r.mensaje ? String(r.mensaje).slice(0, 500) : null,
+      traceId: op.traceId || null,
     })
     .catch((e) => LOGGER.error(`No se pudo guardar la bitácora: ${e.message}`));
 }

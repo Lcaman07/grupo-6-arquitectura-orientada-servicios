@@ -40,6 +40,7 @@ module.exports = Object.freeze({
     '/api/v1/login/enviarCorreo',
     '/api/v1/login/restablecer/verificar',
     '/api/v1/login/restablecer',
+    '/api/v1/health', //-- health check del Bus SOA (Docker / monitoreo)
   ],
 
   //-- Mensajes

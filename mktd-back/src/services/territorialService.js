@@ -13,6 +13,7 @@ const territorialRepository = require('../repositories/territorialRepository');
 const referenciaService = require('./referenciaService');
 const parametros = require('../utils/parametros');
 const { exito } = require('../utils/respuesta');
+const { MktdTXException } = require('../exceptions');
 
 const num = (v) => (v === null || v === undefined ? null : Number(v));
 
@@ -82,4 +83,18 @@ async function indicadores(ubigeo, forzar) {
   return exito({ origen: r.origen, aviso: r.aviso || null, intentos: r.intentos, tiempoMs: Date.now() - inicio, territorial: r.datos });
 }
 
-module.exports = { consultar, indicadores };
+/** GET /api/v1/territorial/comparar?ubigeos=150122,150131 — indicadores de 2 a 5 zonas lado a lado (en paralelo) */
+async function comparar(texto) {
+  const ubigeos = [...new Set(String(texto || '').split(',').map((u) => u.trim()).filter(Boolean))];
+  if (ubigeos.length < 2 || ubigeos.length > 5) throw new MktdTXException('Envíe de 2 a 5 UBIGEO separados por coma');
+  const inicio = Date.now();
+  const resultados = await Promise.all(ubigeos.map((u) => consultar(u).then((r) => ({ ubigeo: u, origen: r.origen, aviso: r.aviso || null, territorial: r.datos }))));
+  const mayor = (campo) => resultados.reduce((m, r) => (m === null || r.territorial[campo] > m.territorial[campo] ? r : m), null).ubigeo;
+  return exito({
+    tiempoMs: Date.now() - inicio,
+    listados: resultados,
+    destacados: { mayorPoblacion: mayor('poblacionTotal'), mayorDensidad: mayor('densidadHabKm2'), mayorPea: mayor('pea') },
+  });
+}
+
+module.exports = { comparar, consultar, indicadores };

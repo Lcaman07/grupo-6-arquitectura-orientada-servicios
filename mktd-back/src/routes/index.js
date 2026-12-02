@@ -16,6 +16,8 @@ const accesoRol = require('../controllers/accesoRolController');
 const login = require('../controllers/loginController');
 const maestro = require('../controllers/maestroController');
 const md = require('../controllers/marketdataController');
+const bus = require('../controllers/busController');
+const agente = require('../bus/agente');
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: config.upload.maxFileSizeMB * 1024 * 1024 } });
 const router = express.Router();
@@ -83,20 +85,52 @@ router.post('/api/v1/apariencia/quitarFondo', h(maestro.aparienciaQuitarFondo));
 //-- ===================== MARKETDATA (SOA) =====================
 //-- Servicio Territorial (entidad) -> INEI REST/JSON
 router.get('/api/v1/territorial/indicadores/:ubigeo', h(md.territorialIndicadores));
+router.get('/api/v1/territorial/comparar', h(md.territorialComparar));
 //-- Servicio Empresarial (entidad) -> SUNAT SOAP/XML
+router.get('/api/v1/empresarial/ruc/validar/:ruc', h(md.empresarialValidarRuc));
 router.get('/api/v1/empresarial/ruc/:ruc', h(md.empresarialRuc));
 router.get('/api/v1/empresarial/zona/:ubigeo', h(md.empresarialZona));
 //-- Servicio Orquestador "Análisis de zona" (composición de Territorial + Empresarial)
-router.post('/api/v1/analisis/zona', validar('AnalisisZonaRequestDTO'), h(md.analizarZona));
+router.post('/api/v1/analisis/zona', agente('ANALISIS_ZONA'), validar('AnalisisZonaRequestDTO'), h(md.analizarZona));
+router.post('/api/v1/analisis/lote', agente('ANALISIS_LOTE'), h(md.analisisLote));
 //-- Análisis guardados (MySQL): no vuelven a llamar a INEI ni SUNAT
 router.get('/api/v1/analisis/listados', h(md.analisisListados));
 router.get('/api/v1/analisis/mostrar/:id', h(md.analisisMostrar));
 router.get('/api/v1/analisis/comparar', h(md.analisisComparar));
 router.get('/api/v1/analisis/dashboard', h(md.dashboard));
+router.get('/api/v1/analisis/ranking', h(md.analisisRanking));
+router.get('/api/v1/analisis/exportar', h(md.analisisExportar));
+//-- Datos de referencia (multitabla): resolver UBIGEO, buscar zona por nombre, sectores CIIU
+router.get('/api/v1/referencia/ubigeo/:ubigeo', h(md.referenciaUbigeo));
+router.get('/api/v1/referencia/buscar', h(md.referenciaBuscar));
+router.get('/api/v1/referencia/sectores', h(md.referenciaSectores));
 //-- Integración: bitácora, estado de las fuentes, simulación de fallas y caché
 router.get('/api/v1/integracion/bitacora', h(md.bitacora));
 router.get('/api/v1/integracion/estado', h(md.estadoIntegracion));
 router.post('/api/v1/integracion/simulacion', validar('SimulacionRequestDTO'), h(md.simulacion));
 router.post('/api/v1/integracion/limpiarCache', h(md.limpiarCache));
+
+
+//-- ===================== BUS SOA (Cap. 4) =====================
+//-- Entrada única VETRO: acepta formato CANONICO, LEGADO_CODIGOS o LEGADO_NOMBRES (validación fallida -> HTTP 422 + DLQ)
+router.post('/api/v1/bus/analisis', agente('BUS_ANALISIS'), h(bus.procesarAnalisis));
+router.post('/api/v1/bus/validar', h(bus.validarMensaje));
+//-- KPIs: incoming, outgoing, deadlettered, latencia
+router.get('/api/v1/bus/metrics', h(bus.metricas));
+router.post('/api/v1/bus/metrics/reiniciar', h(bus.reiniciarMetricas));
+//-- Dead Letter Queue
+router.get('/api/v1/bus/dlq', h(bus.dlqListar));
+router.get('/api/v1/bus/dlq/:id', h(bus.dlqMostrar));
+router.post('/api/v1/bus/dlq/reprocesar/:id', h(bus.dlqReprocesar));
+router.post('/api/v1/bus/dlq/descartar/:id', h(bus.dlqDescartar));
+//-- Auditoría (Wire Tap) y trazabilidad distribuida (W3C traceparent)
+router.get('/api/v1/audit/logs', h(bus.auditLogs));
+router.get('/api/v1/audit/traza/:traceId', h(bus.auditTraza));
+//-- Strangler Fig: qué operaciones de la SUNAT ya migraron a la nube
+router.get('/api/v1/bus/strangler', h(bus.stranglerObtener));
+router.post('/api/v1/bus/strangler', h(bus.stranglerGuardar));
+router.get('/api/v1/bus/rutas', h(bus.rutas));
+//-- Health check del bus y sus dependencias (público, para Docker / monitoreo)
+router.get('/api/v1/health', h(bus.health));
 
 module.exports = router;

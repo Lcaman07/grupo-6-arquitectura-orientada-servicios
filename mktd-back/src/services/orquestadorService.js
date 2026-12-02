@@ -11,6 +11,10 @@
  * Orquestación (no coreografía): el dashboard hace UNA llamada y aquí se decide qué invocar.
  * Manejo de fallas: si un servicio falla el resultado es PARCIAL e indica cuál falló; si fallan los dos, FALLIDO.
  * No se requiere SAGA: INEI y SUNAT solo se LEEN; la única escritura es local (MySQL) y si falla solo se informa.
+ *
+ * Bus SOA (Cap. 4): antes del gateway paralelo el Content-Based Router (bus/router.js) elige el canal
+ * (ESTANDAR | ALTO_VOLUMEN); si una fuente queda caída sin caché, su mensaje va a la Dead Letter Queue
+ * para reprocesarlo luego; y el análisis guarda el traceId W3C de la petición.
  */
 const territorialService = require('./territorialService');
 const empresarialService = require('./empresarialService');
@@ -21,6 +25,9 @@ const parametros = require('../utils/parametros');
 const indice = require('../utils/indiceAtractivo');
 const { exito } = require('../utils/respuesta');
 const { getLogger } = require('../utils/logger');
+const router = require('../bus/router');
+const dlq = require('../bus/dlq');
+const contexto = require('../utils/contexto');
 
 const LOGGER = getLogger('orquestador');
 
@@ -46,10 +53,15 @@ async function rama(nombre, fn) {
 /**
  * POST /api/v1/analisis/zona  { ubigeo, seccionInteres?, forzar? }
  */
-async function analizarZona(request) {
+/**
+ * @param {{ubigeo:string, seccionInteres?:string, forzar?:boolean}} request
+ * @param {{sinDlq?:boolean}} [opciones] sinDlq = reproceso desde la DLQ (no vuelve a encolar la rama que falle)
+ */
+async function analizarZona(request, opciones = {}) {
   const inicio = Date.now();
-  const traza = [];
-  const paso = (nombre, detalle) => traza.push({ paso: nombre, detalle, ms: Date.now() - inicio });
+  const pasos = [];
+  const paso = (nombre, detalle) => pasos.push({ paso: nombre, detalle, ms: Date.now() - inicio });
+  const traza = contexto.trazaActual();
 
   //-- 1. Validación de la solicitud
   const forzar = request.forzar === true;
@@ -58,14 +70,27 @@ async function analizarZona(request) {
   const seccionInteres = await referenciaService.validarSector(request.seccionInteres);
   paso('Solicitud validada', `${zona.nivel} ${zona.nombreZona} (UBIGEO ${zona.ubigeo})${seccionInteres ? ` · rubro ${seccionInteres}` : ''}${forzar ? ' · sin caché' : ''}`);
 
+  //-- 1b. Content-Based Router: el canal depende del contenido (zona agregada = alto volumen)
+  const ruta = router.rutear(zona);
+  paso('Content-Based Router', `Canal ${ruta.canal}: ${ruta.motivo} (muestra SUNAT de ${ruta.tamMuestra})`);
+
   //-- 2. Gateway paralelo: Territorial y Empresarial no dependen uno del otro
   paso('Gateway paralelo', 'Se invocan Territorial (INEI) y Empresarial (SUNAT) al mismo tiempo');
   const [t, e] = await Promise.all([
     rama('Territorial', () => territorialService.consultar(zona.ubigeo, { forzar })),
-    rama('Empresarial', () => empresarialService.consultarZona(zona.ubigeo, { forzar })),
+    rama('Empresarial', () => empresarialService.consultarZona(zona.ubigeo, { forzar, tamMuestra: ruta.tamMuestra })),
   ]);
   paso('Servicio Territorial', t.ok ? `${t.origen} en ${t.tiempoMs} ms${t.intentos > 1 ? ` (${t.intentos} intentos)` : ''}` : `ERROR: ${t.error}`);
-  paso('Servicio Empresarial', e.ok ? `${e.origen} en ${e.tiempoMs} ms${e.intentos > 1 ? ` (${e.intentos} intentos)` : ''}` : `ERROR: ${e.error}`);
+  paso('Servicio Empresarial', e.ok ? `${e.origen}${e.backend ? ` (${e.backend})` : ''} en ${e.tiempoMs} ms${e.intentos > 1 ? ` (${e.intentos} intentos)` : ''}` : `ERROR: ${e.error}`);
+
+  //-- Dead Letter Queue: la rama que falló tras los reintentos (y sin caché) se guarda para reprocesarla
+  const mensajeOriginal = { ubigeo: zona.ubigeo, seccionInteres, forzar };
+  for (const [nombre, r] of [['TERRITORIAL', t], ['EMPRESARIAL', e]]) {
+    if (!r.ok && !opciones.sinDlq) {
+      const id = await dlq.deadLetter({ operacion: 'ANALISIS_ZONA', motivo: dlq.MOTIVOS.FALLA_FUENTE, payload: { ...mensajeOriginal, rama: nombre }, error: r.error, intentos: r.intentos });
+      paso('Dead Letter Queue', `Rama ${nombre} enviada a la DLQ${id ? ` (mensaje N° ${id})` : ''} para reprocesarla`);
+    }
+  }
 
   //-- 3. Gateway de convergencia: consolidar
   const estado = t.ok && e.ok ? 'COMPLETO' : t.ok || e.ok ? 'PARCIAL' : 'FALLIDO';
@@ -117,6 +142,8 @@ async function analizarZona(request) {
         tiempoEmpresarialMs: e.tiempoMs,
         tiempoTotalMs,
         observacion: avisos.length ? avisos.join(' | ').slice(0, 500) : null,
+        traceId: traza ? traza.traceId : null,
+        canal: ruta.canal,
       },
       e.datos
         ? e.datos.sectores.map((s) => ({ seccionCiiu: s.seccionCiiu, cantidad: s.activas, porcentaje: s.porcentaje, porMilHabitantes: s.porMilHabitantes }))
@@ -139,12 +166,14 @@ async function analizarZona(request) {
       zona,
       seccionInteres: seccionInteres ? { codigo: seccionInteres, nombre: await referenciaService.nombreSector(seccionInteres) } : null,
       estado,
+      canal: ruta.canal,
+      traceId: traza ? traza.traceId : null,
       avisos,
       indicadores: { ...ind, sectorPredominanteNombre: await referenciaService.nombreSector(ind.sectorPredominante) },
       territorial: { origen: t.origen, tiempoMs: t.tiempoMs, intentos: t.intentos, aviso: t.aviso || null, error: t.error || null, datos: t.datos },
-      empresarial: { origen: e.origen, tiempoMs: e.tiempoMs, intentos: e.intentos, aviso: e.aviso || null, error: e.error || null, datos: e.datos },
+      empresarial: { origen: e.origen, backend: e.backend || (e.ok ? 'CACHE' : null), reglaStrangler: e.reglaStrangler || null, tiempoMs: e.tiempoMs, intentos: e.intentos, aviso: e.aviso || null, error: e.error || null, datos: e.datos },
       tiempoTotalMs,
-      trazabilidad: traza,
+      trazabilidad: pasos,
     },
   });
 }

@@ -17,6 +17,7 @@ module.exports = (sequelize) =>
       exito: { type: DataTypes.BOOLEAN, allowNull: false },
       tiempoMs: { type: DataTypes.INTEGER, field: 'tiempo_ms' },
       mensaje: { type: DataTypes.STRING(500) },
+      traceId: { type: DataTypes.STRING(32), field: 'trace_id' },
       ...camposAuditoria(),
     },
     { tableName: 'log_integracion' }

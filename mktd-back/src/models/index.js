@@ -20,6 +20,7 @@ const ResumenEmpresarialSector = require('./ResumenEmpresarialSector')(sequelize
 const AnalisisZona = require('./AnalisisZona')(sequelize);
 const AnalisisZonaSector = require('./AnalisisZonaSector')(sequelize);
 const LogIntegracion = require('./LogIntegracion')(sequelize);
+const BusDlq = require('./BusDlq')(sequelize);
 
 //-- usuario_crea / usuario_modif automáticos en todas las tablas
 require('./hooksAuditoria')(sequelize);
@@ -53,5 +54,5 @@ AnalisisZonaSector.belongsTo(AnalisisZona, { foreignKey: 'idAnalisisZona', as: '
 module.exports = {
   sequelize, Menu, Rol, Acceso, AccesoRol, Usuario, ResetToken, Multitabla,
   IndicadorTerritorial, Contribuyente, ResumenEmpresarial, ResumenEmpresarialSector,
-  AnalisisZona, AnalisisZonaSector, LogIntegracion,
+  AnalisisZona, AnalisisZonaSector, LogIntegracion, BusDlq,
 };

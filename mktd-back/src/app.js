@@ -33,6 +33,8 @@ function crearApp() {
   app.use(cors(corsOptions()));
   if (config.server.compresion) app.use(compression());
   app.use(express.json({ limit: `${config.server.jsonLimitMB}mb` }));
+  //-- Trazabilidad distribuida (W3C traceparent) y cabecera X-Channel del Strangler Fig: primero que todo
+  app.use(contexto.trazaMiddleware);
 
   //-- log de cada petición
   app.use((req, res, next) => {
@@ -56,6 +58,20 @@ function crearApp() {
   if (config.integracion.mocksHabilitados) {
     app.use(`${config.server.contextPath}/mock/inei/api/v1`, require('./integracion/mocks/ineiMock'));
     app.use(`${config.server.contextPath}/mock/sunat/ws/ConsultaRuc`, require('./integracion/mocks/sunatMock').router);
+    //--   SUNAT Cloud REST/JSON (destino de la migración Strangler Fig): {contexto}/mock/sunat-cloud/api/v1
+    app.use(`${config.server.contextPath}/mock/sunat-cloud/api/v1`, require('./integracion/mocks/sunatCloudMock'));
+  }
+
+  //-- Documentación Swagger (OpenAPI 3). Antes del filtro JWT: la página se abre sin token
+  //--   UI  : {contexto}/swagger-ui      JSON: {contexto}/api-docs.json
+  if (config.swagger.habilitado) {
+    const swaggerUi = require('swagger-ui-express');
+    const openapi = require('./docs/openapi');
+    app.get(`${config.server.contextPath}/api-docs.json`, (req, res) => res.json(openapi));
+    app.use(`${config.server.contextPath}/swagger-ui`, swaggerUi.serve, swaggerUi.setup(openapi, {
+      customSiteTitle: 'MarketData Perú - API',
+      swaggerOptions: { persistAuthorization: true, docExpansion: 'none', displayRequestDuration: true, filter: true },
+    }));
   }
 
   //-- API: primero el filtro JWT, luego el contexto (usuario para auditoría) y las rutas

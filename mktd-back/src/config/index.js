@@ -49,7 +49,7 @@ module.exports = {
     origins: env('CORS_ORIGINS', '*'),
     headers: env('CORS_HEADERS', '*'),
     methods: env('CORS_METHODS', 'OPTIONS,HEAD,GET,PUT,POST,DELETE,PATCH'),
-    exposedHeaders: env('CORS_EXPOSED_HEADERS', 'Content-Disposition'),
+    exposedHeaders: env('CORS_EXPOSED_HEADERS', 'Content-Disposition,X-Trace-Id,traceparent,X-Total-Filas'),
   },
 
   //-- limite de archivos (spring.servlet.multipart.max-file-size)
@@ -87,7 +87,14 @@ module.exports = {
   integracion: {
     ineiUrl: env('INEI_URL', `http://localhost:${int('SERVER_PORT', 8081)}${env('CONTEXT_PATH', '/marketdata-api')}/mock/inei/api/v1`),
     sunatUrl: env('SUNAT_URL', `http://localhost:${int('SERVER_PORT', 8081)}${env('CONTEXT_PATH', '/marketdata-api')}/mock/sunat/ws/ConsultaRuc`),
+    //-- SUNAT Cloud (REST/JSON): destino de la migración Strangler Fig (vacío = el servicio simulado de este back)
+    sunatCloudUrl: env('SUNAT_CLOUD_URL', `http://localhost:${int('SERVER_PORT', 8081)}${env('CONTEXT_PATH', '/marketdata-api')}/mock/sunat-cloud/api/v1`),
     mocksHabilitados: bool('MOCKS_HABILITADOS', 'true'),
+  },
+
+  //-- Documentación de la API (Swagger UI en {contexto}/swagger-ui). En producción se puede apagar
+  swagger: {
+    habilitado: bool('SWAGGER_HABILITADO', 'true'),
   },
 
   //-- Seguridad / JWT

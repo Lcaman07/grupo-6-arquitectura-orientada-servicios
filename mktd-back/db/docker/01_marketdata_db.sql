@@ -284,13 +284,16 @@ CREATE TABLE `analisis_zona` (
   `tiempo_empresarial_ms` int DEFAULT NULL,
   `tiempo_total_ms` int DEFAULT NULL,
   `observacion` varchar(500) DEFAULT NULL,
+  `trace_id` varchar(32) DEFAULT NULL COMMENT 'W3C traceparent de la petición (Bus SOA)',
+  `canal` varchar(20) DEFAULT NULL COMMENT 'Content-Based Router: ESTANDAR | ALTO_VOLUMEN',
   `usuario_crea` varchar(50) NOT NULL,
   `fecha_crea` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `usuario_modif` varchar(50) DEFAULT NULL,
   `fecha_modif` timestamp NULL DEFAULT NULL,
   PRIMARY KEY (`idAnalisisZona`),
   KEY `idx_analisis_ubigeo` (`ubigeo`, `fecha_crea`),
-  KEY `idx_analisis_fecha` (`fecha_crea`)
+  KEY `idx_analisis_fecha` (`fecha_crea`),
+  KEY `idx_analisis_trace` (`trace_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_spanish_ci;
 
 CREATE TABLE `analisis_zona_sector` (
@@ -324,13 +327,38 @@ CREATE TABLE `log_integracion` (
   `exito` tinyint(1) NOT NULL,
   `tiempo_ms` int DEFAULT NULL,
   `mensaje` varchar(500) DEFAULT NULL,
+  `trace_id` varchar(32) DEFAULT NULL COMMENT 'W3C traceparent (mismo valor que la petición que originó la llamada)',
   `usuario_crea` varchar(50) NOT NULL,
   `fecha_crea` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `usuario_modif` varchar(50) DEFAULT NULL,
   `fecha_modif` timestamp NULL DEFAULT NULL,
   PRIMARY KEY (`idLogIntegracion`),
   KEY `idx_log_fecha` (`fecha_crea`),
-  KEY `idx_log_servicio` (`servicio`, `exito`)
+  KEY `idx_log_servicio` (`servicio`, `exito`),
+  KEY `idx_log_trace` (`trace_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_spanish_ci;
+
+-- =====================================================================
+-- 5.1 BUS SOA - DEAD LETTER QUEUE (mensajes que no se pudieron procesar, tal como llegaron)
+-- =====================================================================
+CREATE TABLE `bus_dlq` (
+  `idBusDlq` bigint NOT NULL AUTO_INCREMENT,
+  `trace_id` varchar(32) DEFAULT NULL,
+  `operacion` varchar(40) NOT NULL COMMENT 'ANALISIS_ZONA | BUS_ANALISIS | ANALISIS_LOTE',
+  `motivo` varchar(20) NOT NULL COMMENT 'VALIDACION | FALLA_FUENTE | ERROR',
+  `payload` text NOT NULL COMMENT 'mensaje original (JSON)',
+  `error` varchar(500) NOT NULL,
+  `intentos` int NOT NULL DEFAULT 1,
+  `estado` varchar(12) NOT NULL DEFAULT 'PENDIENTE' COMMENT 'PENDIENTE | REPROCESADO | DESCARTADO',
+  `resultado` varchar(500) DEFAULT NULL,
+  `fecha_reproceso` timestamp NULL DEFAULT NULL,
+  `usuario_crea` varchar(50) NOT NULL,
+  `fecha_crea` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `usuario_modif` varchar(50) DEFAULT NULL,
+  `fecha_modif` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`idBusDlq`),
+  KEY `idx_dlq_estado` (`estado`, `fecha_crea`),
+  KEY `idx_dlq_trace` (`trace_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_spanish_ci;
 
 -- =====================================================================
@@ -2574,7 +2602,9 @@ INSERT INTO multitabla (codigo_tabla,nombre_tabla,codigo,orden,valor,valor_aux,v
  ('031','Parametro General','MUESTRA_EMPRESAS',10,'15',NULL,'Cantidad de empresas de ejemplo que se piden a la SUNAT por zona',NULL,'4',1,'admin'),
  ('031','Parametro General','FOTO_USUARIO_PX',11,'256',NULL,'Lado máximo (en píxeles) de la foto del usuario; el navegador la achica antes de subirla',NULL,'4',1,'admin'),
  ('031','Parametro General','FOTO_USUARIO_MAX_KB',12,'150',NULL,'Peso máximo de la foto del usuario que acepta el back (KB)',NULL,'4',1,'admin'),
- ('031','Parametro General','LOGIN_IMAGEN_PX',13,'1920',NULL,'Lado máximo (en píxeles) de la imagen de fondo del login',NULL,'4',1,'admin');
+ ('031','Parametro General','LOGIN_IMAGEN_PX',13,'1920',NULL,'Lado máximo (en píxeles) de la imagen de fondo del login',NULL,'4',1,'admin'),
+ ('031','Parametro General','MUESTRA_ALTO_VOLUMEN',14,'5',NULL,'Bus SOA: empresas de ejemplo que se piden a la SUNAT en el canal ALTO_VOLUMEN (departamento / provincia)',NULL,'4',1,'admin'),
+ ('031','Parametro General','STRANGLER_OPERACIONES_NUBE',15,'getDatosPrincipales',NULL,'Strangler Fig: operaciones de la SUNAT ya migradas a la nube (separadas por coma: getDatosPrincipales, getResumenPorUbigeo)',NULL,'4',1,'admin');
 
 -- 032 Apariencia (Seguridad > Apariencia)
 INSERT INTO multitabla (codigo_tabla,nombre_tabla,codigo,orden,valor,valor_aux,valor_aux2,codigo_padre,estado_tabla,flkactivo,usuario_crea) VALUES
@@ -2616,6 +2646,8 @@ INSERT INTO acceso (idMenu, nombre, path, tipo, orden, flkactivo, usuario_crea) 
  (3, 'Bitácora de integración', '/pages/marketdata/bitacora.html', 'P', 1, 1, 'admin'),
  (3, 'Simular fallas de INEI / SUNAT', 'INTEGRACION_SIMULAR', 'A', 50, 1, 'admin'),
  (3, 'Limpiar caché de INEI / SUNAT', 'CACHE_LIMPIAR', 'A', 51, 1, 'admin'),
+ (3, 'Bus SOA', '/pages/marketdata/bus-soa.html', 'P', 2, 1, 'admin'),
+ (3, 'Administrar el Bus SOA (reprocesar DLQ, Strangler)', 'BUS_ADMINISTRAR', 'A', 52, 1, 'admin'),
  (4, 'Multitabla', '/pages/maestros/multitabla.html', 'P', 1, 1, 'admin'),
  (4, 'Editar multitabla y parámetros', 'MULTITABLA_EDITAR', 'A', 50, 1, 'admin'),
  (5, 'Usuarios', '/pages/seguridad/usuario.html', 'P', 1, 1, 'admin'),
@@ -2632,7 +2664,7 @@ SELECT a.idAcceso, 1, 'admin' FROM acceso a;
 -- ANALISTA: inicio, análisis de mercado (con forzar) y ver la bitácora
 INSERT INTO acceso_rol (idAcceso, idRol, usuario_crea)
 SELECT a.idAcceso, 2, 'admin' FROM acceso a
- WHERE a.idMenu IN (1, 2) OR a.path = '/pages/marketdata/bitacora.html';
+ WHERE a.idMenu IN (1, 2) OR a.path IN ('/pages/marketdata/bitacora.html', '/pages/marketdata/bus-soa.html');
 
 -- =====================================================================
 -- 10. USUARIOS
